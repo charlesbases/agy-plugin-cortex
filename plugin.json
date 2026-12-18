@@ -1,0 +1,32 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "cortex",
+  "displayName": "Cortex",
+  "version": "26.1218.0",
+  "description": "Disciplined software engineering workflow for coding agents: brainstorming, code tracing, planning, code standards, debugging, code review, testing, and verification.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Help me shape this engineering change.",
+    "Trace this code path before we modify it.",
+    "Review this change before completion."
+  ],
+  "author": {
+    "name": "charlesbases",
+    "url": "https://github.com/charlesbases"
+  },
+  "homepage": "https://github.com/charlesbases/agy-plugin-cortex",
+  "repository": "https://github.com/charlesbases/agy-plugin-cortex",
+  "license": "Apache-2.0",
+  "keywords": [
+    "brainstorming",
+    "code-tracing",
+    "code-standards",
+    "planning",
+    "debugging",
+    "code-review",
+    "testing",
+    "verification",
+    "workflow",
+    "skills"
+  ]
+}
