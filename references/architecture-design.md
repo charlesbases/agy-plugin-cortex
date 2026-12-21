@@ -1,99 +1,42 @@
 # Architecture Design
 
-## Authority And Application
+Cortex's single source of architecture guidance. Apply it proportionally to the requested scope—these principles exist to keep code clear, maintainable, and grounded in reality, not to create ceremony or block sound engineering judgment.
 
-This is Cortex's single source of architecture design constraints. The six design principles and eight Unix principles below are primary; supplements explain their application and must not introduce competing prohibitions. Skills define when to apply this document, not separate architecture policies.
+## Unified Decision Order
 
-- Apply the principles in one consistent decision order: **business & contract → responsibility & lifecycle → smallest sufficient design → scenario-aligned verification**. User requirements, existing contracts, compatibility and authorized scope remain design inputs; these principles do not authorize unrelated refactoring or implementation.
-- Evaluate applicability against actual responsibilities, consumers, dependencies, contracts, state and lifecycle. Use source evidence for existing behavior and identify proposed behavior explicitly. When a requirement changes lifecycle, effective scope or state ownership, first check whether the existing abstraction still holds before deciding where to edit; do not assume patching conditionals onto an outdated structure is safer. An absent relationship can make a principle inapplicable; do not invent interfaces, strategy layers, extension points or infrastructure merely because multiple scenarios exist.
-- Choose the smallest sufficient design **after** satisfying business, contract and responsibility constraints within the required scope. Smallest does not mean fewest files, lines or interfaces: necessary separation, ownership realignment or dependency changes are valid parts of meeting the requirement. Preserve independently functioning behavior outside that scope.
-- Apply the decision and exception rules at the end of this document. A statement such as "complies with SOLID" is not evidence. Keep user-facing explanations proportional to the decision; a trivial change does not require a fourteen-row report.
+Evaluate every design, modification, test, and review in this order:
 
-## Six Design Principles
+1. **Business & Contract** — What observable behavior, invariants, and external/caller contracts must hold?
+2. **Responsibility & Lifecycle** — Who owns the state, lifecycle, and business rules? If a requirement changes lifecycle, effective scope, or state ownership, re-evaluate whether the existing abstraction still holds before deciding where to edit.
+3. **Smallest Sufficient Design** — Choose the simplest structure that satisfies (1) and (2). Smallest means minimal unnecessary complexity, not fewest lines edited: reorganizing ownership when the domain model changed is part of meeting the requirement.
+4. **Scenario-Aligned Verification** — Verify real reachable business scenarios and applicable contracts, not artificial parameter permutations.
 
-### D1. Single Responsibility
+## Core Design Principles
 
-When defining or changing a module, group behavior by cohesive responsibility and reason to change. Keep transport, business logic, persistence, configuration and presentation responsibilities distinguishable, with explicit owners. Do not split solely by line count or require a separate layer or file for every responsibility.
+- **Cohesive Ownership (SRP / Separation)**: Group behavior by cohesive responsibility and reason to change. Keep transport, business policy, persistence, and configuration distinguishable with explicit owners, without forcing extra layers or files where responsibilities are already clear.
+- **Real Extension Points Only (OCP / DIP / ISP)**: Introduce an interface or extension seam only when requirements establish an actual variation, isolation, or replacement need, shaped narrowly around the consumer's real needs. Prefer concrete types by default.
+- **Contract Fidelity (LSP / Least Surprise)**: Substitutable implementations and changed APIs must preserve accepted inputs, result meaning, error semantics, side effects, and lifecycle. Do not silently alter contracts or hide failures behind misleading defaults.
+- **Low Structural Coupling (Law of Demeter / Modularity)**: Depend on a direct collaborator's contract rather than reaching deep into its internal layout. Define clear ownership of mutable state, concurrency, and resources.
+- **Clarity, Simplicity & Parsimony (Unix)**: Prefer direct, inspectable control flow over cleverness or speculative generalization. Reuse existing repository patterns when their semantics genuinely match.
 
-### D2. Open/Closed
+## Concrete Anti-Patterns & Boundaries
 
-When requirements establish a variation or extension point, use a stable contract so that extending it does not repeatedly disturb unrelated stable logic. Identify the actual variation and consumers. Do not speculate about future variants, build an extension framework without need, or forbid justified changes to an existing implementation.
+### 1. Avoid Over-Engineering & Unnecessary Indirection
+- Do not invent wrappers, factories, adapters, strategy interfaces, caches, or generic helpers without a current, confirmed responsibility.
+- Delegating unchanged arguments is valid only when that boundary owns validation, normalization, permissions, error translation, resource management, or isolation.
+- Do not delete an existing thin wrapper solely because it looks thin—trace its callers and contract first.
 
-### D3. Liskov Substitution
+### 2. Avoid Stacking `if/else` in Generic Flows
+- When adding a type, mode, or scenario branch inside a generic orchestration flow, verify whether it belongs to orchestration or to a concrete business owner.
+- Move scenario-specific business rules, lifecycle rules, and state transitions back to their actual owner instead of piling special-case `if/else` patches into shared entry points.
+- **Boundary**: Reasonable conditional branches inside the true owner are completely fine; multiple scenarios do not automatically justify introducing a strategy interface.
 
-Where implementations can substitute for one another, preserve the consumer's contract: accepted inputs, result meaning, errors, side effects, invariants and lifecycle. Do not strengthen preconditions or weaken guarantees. Matching a signature is insufficient; without a substitution relationship, do not create one merely to apply this principle.
+### 3. Avoid Unreachable Defensive Programming
+- Validate untrusted or external inputs at true boundaries (API, RPC, config, persistence, CLI, user input) rather than repeating checks deep inside internal logic.
+- Every new defensive guard or early return requires a **reachable input source** or an **applicable public/external contract**.
+- Do **not** add null checks, fallback defaults, or defensive branches for states already excluded by proven initialization, constructors, invariants, or call chains.
+- Do **not** add guards to production code merely to accommodate incomplete test fixtures that skip normal initialization.
+- Trace unclear invariants before removing existing checks; an unproven assumption is not proof that a check is redundant.
 
-### D4. Interface Segregation
-
-Where consumers depend on a contract, shape it around the capabilities they actually need; do not force unrelated methods or dependencies on them. Split by cohesive consumer needs, not mechanically into single-method interfaces or one interface per concrete type.
-
-### D5. Dependency Inversion
-
-When business policy must be isolated from an external mechanism or support a confirmed replacement need, define the required contract from the policy consumer's needs and let the mechanism satisfy it. Make dependency direction and composition explicit. Do not require interfaces for every dependency or create an abstraction that isolates no meaningful responsibility.
-
-### D6. Law Of Demeter
-
-Where collaborators interact, depend on direct collaborators' stable contracts rather than traversing their internal object layout. Judge structural knowledge and coupling, not the number of dots in an expression. A boundary can legitimately delegate; adding forwarding methods without hiding meaningful internal knowledge does not satisfy this principle.
-
-## Eight Unix Principles
-
-### U1. Modularity
-
-Build cohesive components connected by simple contracts. At relevant boundaries, define inputs, outputs, errors and ownership of state and resources. Simplicity of the interface must not conceal obligations its consumer needs to understand.
-
-### U2. Clarity
-
-Prefer direct, understandable and verifiable behavior over cleverness. Justify a less obvious technique with a concrete requirement or demonstrated benefit and explain its relevant constraints. Brevity alone does not justify obscuring control flow.
-
-### U3. Composition
-
-Where components must cooperate, make their contracts compatible and their composition explicit. Avoid hidden global state and unnecessary execution-order coupling. Do not force pipelines, services or a generic composition framework on components without such a requirement.
-
-### U4. Separation
-
-Keep policy separate from mechanism and interfaces separate from execution engines where these responsibilities exist. Locate business decisions with their owner rather than scattering them across transport or persistence. Separation does not mandate an extra class or layer when responsibilities are already clear.
-
-### U5. Simplicity
-
-Choose the simplest structure that meets the requirements and preserves contracts; keep behavior and changes local where possible. Do not trade understandable responsibilities for fewer lines or push complexity into hidden coupling. See U6 for whether an addition is needed at all.
-
-### U6. Parsimony
-
-Require a current need for added code, dependencies and facilities. Reuse proven repository patterns and helpers when their semantics fit the required responsibility and contract. Avoid speculative generalization, but do not force reuse that introduces mismatched behavior or coupling.
-
-### U7. Transparency
-
-Make important control flow, state transitions and failure reasons inspectable and debuggable. Use explicit state and error handling, with observability where the requested behavior needs it. Do not add logging, monitoring systems or instrumentation automatically, or hide failures behind apparently successful defaults.
-
-### U8. Least Surprise
-
-Make names, defaults, errors and side effects consistent with established contracts and project conventions. Expose relevant I/O, mutation, fallback and lifecycle behavior to consumers. Do not preserve an unsuitable convention merely for familiarity, or change a contract silently in pursuit of another principle.
-
-## Supplements
-
-These are applications of the named principles, not an independent architecture standard.
-
-### Abstractions, Branching And Delegation — D1, D2, D5, D6, U1, U4, U6
-
-- Introduce layers, factories, interfaces, adapters, generic helpers or cross-package dependencies only for a confirmed responsibility or design need. Apply the same necessity assessment to concurrency, caches and global state; define their state and resource owners under U1 and U3.
-- When a generic flow introduces a type, mode or variant branch, verify whether that branch belongs to orchestration responsibility or to a concrete business owner. Return scenario-specific business rules, lifecycle handling and state transitions to their actual owner instead of stacking special-case `if/else` checks in generic orchestration code. Reasonable conditional branches remain valid when they belong to the owner's actual responsibility; multiple scenarios do not automatically require introducing a strategy interface.
-- A wrapper can own validation, normalization, permission checks, state transitions, error translation, resource management, a stable domain contract or isolation of internal structure. Explain the actual consumer and boundary it protects. Delegating unchanged arguments can be valid when that boundary has an evidenced responsibility; forwarding alone, a pattern name or hypothetical reuse is insufficient.
-- Do not remove an existing wrapper merely because it is thin. Trace its behavior, consumers and ownership first; any removal must remain within the approved design or return to the complete-proposal revision workflow.
-
-### Validation And Failure Boundaries — D1, U1, U7, U8
-
-- Validate external inputs at system, API, configuration, persistence, command and user-facing boundaries. Keep the responsibility at the appropriate boundary rather than duplicating it throughout internal logic.
-- Every new defensive check or early return requires an actual reachable input source or an applicable external/public contract. Do not add defensive handling for inputs or states excluded by proven initialization, constructors, invariants or call chains, and do not add production guards merely to accommodate incomplete test fixtures that skip real initialization. Trace an unclear invariant before deciding; an unproven guarantee does not justify removing existing validation.
-- Do not silently ignore impossible internal states with empty returns, default values or swallowed errors. Define failure behavior consistently with the contract; changing that behavior requires the existing proposal workflow.
-
-### Go Contract Placement — D4, D5, U5, U6
-
-Prefer concrete types when no consumer abstraction is needed. When isolation or replacement requires a contract, derive a narrow interface from the consumer's actual needs and let concrete implementations satisfy it. Do not impose provider-wide interfaces or make every type abstract. This supplements Go idioms without replacing the language's error-handling or formatting rules.
-
-## Decisions, Exceptions And Verification
-
-- For each applicable principle, connect the relevant design decision to a concrete responsibility, dependency direction, contract or state boundary. Record justified inapplicability where it matters to the decision; do not use it to dismiss a relationship that actually exists.
-- Evaluate interacting principles together. For example, dependency inversion may justify an interface while simplicity and parsimony constrain its size and necessity; neither an automatic interface nor an automatic ban resolves the tradeoff.
-- Resolve material conflicts before implementation. Explain the requirement, competing principles, chosen design, consequences and validation in the complete proposal. Any necessary exception must be explicit there; unresolved critical conflicts return to design. Use the existing single approval, not an additional architecture gate.
-- Carry key decisions and exceptions into implementation and relevant review. Check the actual responsibilities, dependencies, substitution contracts, errors and state transitions against them. Scope-changing corrections follow the existing proposal revision workflow.
-- Select validation that demonstrates the affected contract or decision under real reachable scenarios. Rule names, checklists and structural checks do not prove architecture quality or correct runtime behavior. In a code-change review, retain its evidence and finding-classification requirements; a preference or unsupported principle allegation is not a proven runtime defect.
+### 4. Go Contract Placement
+- Prefer concrete types when no consumer abstraction is needed; define narrow interfaces at the consumer when isolation or replacement is actually required.

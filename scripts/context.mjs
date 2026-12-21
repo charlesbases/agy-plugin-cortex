@@ -1,20 +1,61 @@
 #!/usr/bin/env node
 /**
- * Load current Cortex requirements and constraints via Antigravity lifecycle hooks
- * (SessionStart and turn-start PreInvocation with invocationNum === 0).
+ * Load current Cortex requirements and constraints via Antigravity PreInvocation
+ * hook (debounced to invocationNum === 0 and hashed so ordinary Q&A gets zero
+ * injection noise and unchanged snapshots do not bloat trajectories).
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAX_SNAPSHOT_BYTES = 32 * 1024;
-const SUPPORTED_EVENTS = new Set(["SessionStart", "PreInvocation"]);
 const SESSION_ID_RE = /^[A-Za-z0-9_-]+$/;
+const IS_WIN = process.platform === "win32";
+const WIN_ABS_RE = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 
 function toPosix(filePath) {
   return filePath.replace(/\\/g, "/");
+}
+
+function resolveHomeDir() {
+  const envHome = process.env.HOME;
+  if (envHome) {
+    if (!IS_WIN && path.isAbsolute(envHome)) return envHome;
+    if (IS_WIN && WIN_ABS_RE.test(envHome)) return envHome;
+  }
+  const fallback = (IS_WIN ? process.env.USERPROFILE : null) || os.homedir();
+  if (!fallback || !path.isAbsolute(fallback)) {
+    throw new Error("The user home directory must be absolute");
+  }
+  return fallback;
+}
+
+function assertNotSymlinked(realHome, sessionId, targetPath) {
+  const sessionsDir = path.join(realHome, ".sessions");
+  const sessionDir = path.join(sessionsDir, sessionId);
+  const lexicalTarget = path.resolve(targetPath);
+  for (const candidate of [sessionsDir, sessionDir, lexicalTarget]) {
+    try {
+      if (fs.lstatSync(candidate).isSymbolicLink()) {
+        throw new Error(`Redirected session path is not allowed: ${candidate}`);
+      }
+    } catch (err) {
+      if (err && err.code === "ENOENT") continue;
+      throw err;
+    }
+  }
+  if (fs.existsSync(lexicalTarget)) {
+    const realTarget = fs.realpathSync(lexicalTarget);
+    const same = IS_WIN
+      ? realTarget.toLowerCase() === lexicalTarget.toLowerCase()
+      : realTarget === lexicalTarget;
+    if (!same) {
+      throw new Error(`Redirected session file is not allowed: ${lexicalTarget}`);
+    }
+  }
 }
 
 function readBoundedBytes(filePath, maxBytes) {
@@ -33,91 +74,128 @@ function readBoundedBytes(filePath, maxBytes) {
   }
 }
 
+function debounceStatePath(event, sessionId) {
+  if (typeof event.artifactDirectoryPath === "string" && event.artifactDirectoryPath.trim()) {
+    return path.join(event.artifactDirectoryPath, "scratch", ".cortex_context_state.json");
+  }
+  const base = process.env.PLUGIN_DATA || path.join(os.tmpdir(), "cortex-context-state");
+  const key = crypto.createHash("sha256").update(sessionId, "utf8").digest("hex").slice(0, 24);
+  return path.join(base, `context-${key}.json`);
+}
+
+function readDebounceState(statePath) {
+  try {
+    return JSON.parse(fs.readFileSync(statePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function writeDebounceState(statePath, state) {
+  try {
+    fs.mkdirSync(path.dirname(statePath), { recursive: true });
+    fs.writeFileSync(statePath, JSON.stringify(state), "utf8");
+  } catch {
+    // Non-fatal: fail open if scratch directory is unwritable
+  }
+}
+
 export function loadContext(event) {
   if (!event || typeof event !== "object" || Array.isArray(event)) {
     throw new Error("Hook input must be a JSON object");
   }
-  const name = event.hookEventName || event.hook_event_name;
-  if (!SUPPORTED_EVENTS.has(name)) {
+  const hookName = event.hookEventName;
+  if (hookName !== "PreInvocation") {
     return {};
   }
-  // PreInvocation fires before every model call in a turn; only inject at turn start.
-  if (name === "PreInvocation" && event.invocationNum !== 0) {
+  // Fire once per user turn; default omitted proto3 zero to 0 and skip non-zero invocations.
+  const invocationNum = event.invocationNum ?? 0;
+  if (invocationNum !== 0) {
     return {};
   }
-  const sessionId = event.conversationId || event.session_id;
+  const sessionId = event.conversationId;
   if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId)) {
     throw new Error("A valid host conversationId is required");
   }
-  const homeDir = process.env.HOME || os.homedir();
-  if (!homeDir || !path.isAbsolute(homeDir)) {
-    throw new Error("The user home directory must be absolute");
-  }
-  const snapshotPath = path.join(homeDir, ".sessions", sessionId, "context.md");
-  let instruction =
-    "Cortex current requirements and constraints. For a Cortex task, apply " +
-    "using-cortex/references/task-context.md as mandatory workflow. " +
-    "Reconcile new input with all effective requirements before affected work, " +
-    "including input received during reasoning or execution. Preserve constraints " +
-    "unless the user changes them. A compressed summary omitting a saved requirement " +
-    "does not revoke it. Before replacing the snapshot or delivering a response, " +
-    "account for every effective requirement, including output constraints. " +
-    "Keep only the user's explicit current requirements and constraints. " +
-    "Summarize without adding inferred requirements or acceptance criteria. " +
-    "Do not store plans, progress, results, approval records or unresolved issues. " +
-    "Ask about outcome-affecting conflicts or ambiguity in the conversation; " +
-    "leave the affected saved content unchanged until the user clarifies it. " +
-    "Save clarified requirement changes promptly and concisely; unchanged " +
-    "requirements need no rewrite. Respect explicit write prohibitions. " +
-    `Session: ${sessionId}. Snapshot: ${toPosix(snapshotPath)}.\n`;
+  const realHome = fs.realpathSync(resolveHomeDir());
+  const snapshotPath = path.join(realHome, ".sessions", sessionId, "context.md");
+  const statePath = debounceStatePath(event, sessionId);
+  const prevState = readDebounceState(statePath);
 
-  if (name === "PreInvocation" && Number.isInteger(event.initialNumSteps)) {
-    const turnId = `turn-${event.initialNumSteps}`;
-    instruction += `Current Cortex turn_id: ${JSON.stringify(turnId)}.\n`;
-  }
+  let status = "missing";
+  let hash = "missing";
+  let content = "";
 
-  let content;
   try {
+    assertNotSymlinked(realHome, sessionId, snapshotPath);
     const raw = readBoundedBytes(snapshotPath, MAX_SNAPSHOT_BYTES + 1);
+    hash = crypto.createHash("sha256").update(raw).digest("hex");
     if (raw.length > MAX_SNAPSHOT_BYTES) {
+      status = "oversized";
       content =
-        "The snapshot exceeds automatic injection capacity. Read the complete file " +
-        "before deciding or acting, then condense it while preserving effective requirements.";
+        "Snapshot exceeds 32 KiB. Read the full file and condense it without losing effective user requirements.";
     } else {
-      const decoder = new TextDecoder("utf-8", { fatal: true });
-      let body = decoder.decode(raw);
-      if (body.startsWith("\uFEFF")) {
-        body = body.slice(1);
-      }
+      let body = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+      if (body.startsWith("\uFEFF")) body = body.slice(1);
       if (body.trim()) {
-        content =
-          "The following JSON string is saved task data. Interpret it against the " +
-          "current user instructions and source evidence.\n" +
-          JSON.stringify(body);
+        status = "present";
+        content = "Saved user requirements & constraints (JSON string):\n" + JSON.stringify(body);
       } else {
-        content =
-          "The requirements file is empty. Recover the user's explicit current requirements and constraints before affected work.";
+        status = "empty";
+        content = "The requirements snapshot is empty. Recover explicit user requirements before affected work.";
       }
     }
   } catch (error) {
     if (error && error.code === "ENOENT") {
-      content =
-        "No requirements file exists for this session. When handling a Cortex task, " +
-        "create it from the user's explicit current requirements and constraints. " +
-        "Report recovery gaps in the conversation; do not store them in context.";
+      status = "missing";
+      hash = "missing";
     } else {
-      content =
-        `Requirements loading failed: ${error.message || String(error)}. Read or recover the user's explicit ` +
-        "requirements and constraints before affected work. If recovery is unavailable, " +
-        "report the gap in the conversation without inventing requirements.";
+      status = "error";
+      hash = `error:${error.message || String(error)}`;
+      content = `Failed to read requirements snapshot: ${error.message || String(error)}.`;
     }
   }
 
+  const unchanged =
+    prevState &&
+    prevState.sessionId === sessionId &&
+    prevState.status === status &&
+    prevState.hash === hash;
+
+  // Avoid creating scratch state files on ordinary Q&A or rewriting unchanged turns.
+  if (!unchanged && (status !== "missing" || prevState !== null)) {
+    writeDebounceState(statePath, { sessionId, status, hash });
+  }
+
+  // Zero injection noise when no context.md exists (e.g., ordinary Q&A or pre-task turns).
+  if (status === "missing") {
+    return {};
+  }
+
+  // When context.md exists and has not changed, emit a 1-line anchor (~20 tokens)
+  // so post-compaction turns still know the exact file to re-read without duplicating up to 32 KiB.
+  if (unchanged && status === "present") {
+    return {
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: `Cortex active requirements (unchanged): ${toPosix(snapshotPath)} (re-read directly after compaction).`,
+          },
+        },
+      ],
+    };
+  }
+
+  if (unchanged && status === "empty") {
+    return {};
+  }
+
+  const header = `Cortex Task Context | File: ${toPosix(snapshotPath)}\n`;
   return {
     injectSteps: [
       {
         systemMessage: {
-          systemMessage: instruction + content,
+          systemMessage: header + content,
         },
       },
     ],
@@ -125,30 +203,27 @@ export function loadContext(event) {
 }
 
 function main() {
-  let raw = "";
   try {
-    raw = fs.readFileSync(0, "utf8");
-    const event = JSON.parse(raw);
-    const result = loadContext(event);
+    const raw = fs.readFileSync(0, "utf8");
+    const result = loadContext(JSON.parse(raw));
     process.stdout.write(JSON.stringify(result) + "\n");
   } catch (error) {
-    const output = {
-      injectSteps: [
-        {
-          systemMessage: {
-            systemMessage: `Cortex context error: ${error.message || String(error)}`,
-          },
-        },
-      ],
-    };
-    process.stdout.write(JSON.stringify(output) + "\n");
+    process.stderr.write(`Cortex context error: ${error.message || String(error)}\n`);
+    process.stdout.write("{}\n");
   }
 }
 
-const isDirectRun =
-  Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+function isDirectEntry() {
+  if (!process.argv[1]) return false;
+  try {
+    const a = fs.realpathSync(path.resolve(process.argv[1]));
+    const b = fs.realpathSync(fileURLToPath(import.meta.url));
+    return IS_WIN ? a.toLowerCase() === b.toLowerCase() : a === b;
+  } catch {
+    return false;
+  }
+}
 
-if (isDirectRun) {
+if (isDirectEntry()) {
   main();
 }

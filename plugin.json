@@ -3,12 +3,12 @@
   "name": "cortex",
   "displayName": "Cortex",
   "version": "26.1218.0",
-  "description": "Disciplined software engineering workflow for coding agents: brainstorming, code tracing, planning, code standards, debugging, code review, testing, and verification.",
+  "description": "Lightweight engineering workflow for Antigravity: architecture guardrails, anti-defensive discipline, requirement memory, planning, debugging, and review.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "Help me shape this engineering change.",
-    "Trace this code path before we modify it.",
-    "Review this change before completion."
+    "Help me design and plan this engineering change.",
+    "Diagnose the root cause of this failure before fixing it.",
+    "Review my current diff for regressions and architecture issues."
   ],
   "author": {
     "name": "charlesbases",
@@ -18,14 +18,12 @@
   "repository": "https://github.com/charlesbases/agy-plugin-cortex",
   "license": "Apache-2.0",
   "keywords": [
-    "brainstorming",
-    "code-tracing",
-    "code-standards",
+    "architecture",
     "planning",
     "debugging",
     "code-review",
     "testing",
-    "verification",
+    "acceptance",
     "workflow",
     "skills"
   ]

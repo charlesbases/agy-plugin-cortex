@@ -4,4 +4,5 @@ Thumbs.db
 .vscode/
 *.tmp
 node_modules/
+__pycache__/
 !rules/AGENTS.md

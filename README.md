@@ -1,25 +1,32 @@
 # agy-plugin-cortex
 
-Cortex 是面向编码代理的 Antigravity 工程开发流程插件，覆盖需求澄清、源码链路追踪、架构约束、完整方案与一次确认、直接/子代理实施、生成代码规范、根因调试、代码审查、显式 `/testing` 测试点工作流与完成前验收。
+Cortex 是为 Antigravity 深度精简设计的工程开发流程插件：通过极低上下文开销的常驻底线规则、自动防抖的长上下文需求快照 Hook 与 4 个正交按需技能，守住**反过度设计、反不可达防御性编程、反通用流程堆叠 `if/else`、代码规范、真实功能验收与长上下文需求不丢失**，同时保留 AI 自身的思考与编程自由度。
 
 ## 目录结构
 
 ```text
 .
-├── plugin.json        # Antigravity 原生插件清单
-├── hooks.json         # Antigravity 生命周期 Hook（上下文加载 & 证据门禁）
+├── plugin.json                      # Antigravity 原生插件清单
+├── hooks.json                       # 唯一轻量 Hook：PreInvocation(invocationNum === 0)
+├── install-local.py                 # 本机开发/本地仓库快速安装脚本（Windows 使用目录联接）
 ├── README.md
 ├── LICENSE
 ├── assets/logo.svg
-├── rules/AGENTS.md    # 插件启用时自动生效的常驻规则
-├── references/        # 统一架构设计约束（architecture-design.md）
-├── scripts/           # 零依赖 Node.js Hook/CLI 脚本（context.mjs, evidence.mjs）
-└── skills/            # 11 个工程技能
+├── rules/AGENTS.md                  # 常驻核心工程底线（~5 KB / ~1.2K–1.5K tokens）
+├── references/
+│   └── architecture-design.md       # 精炼架构原则与反模式参考（按需读取）
+├── scripts/
+│   └── context.mjs                  # 零依赖 Node.js ESM：需求快照加载与哈希防抖
+└── skills/                          # 4 个正交按需技能
+    ├── design-and-plan/SKILL.md     # 多文件/行为改动：设计、方案、单次确认、执行与功能验收
+    ├── systematic-debugging/SKILL.md# 故障排查：先证根因再修，禁止用判空掩盖不变量破坏
+    ├── requesting-code-review/SKILL.md # 只读审查：真实缺陷 / 开放问题 / 残留风险
+    └── testing/SKILL.md             # 仅显式 /testing 触发：真实业务测试点与 TP-NNN 报告
 ```
 
 ## 安装
 
-需要 Node.js 18+（供生命周期 Hook 与证据 CLI 运行）。
+需要 Node.js 18+（供 `scripts/context.mjs` 运行）。
 
 ### 通过 GitHub 链接直接安装（推荐，需要 `agy` CLI）
 
@@ -30,19 +37,20 @@ agy plugin install https://github.com/charlesbases/agy-plugin-cortex
 ### 从本地目录校验与安装
 
 ```bash
-# 校验清单与组件结构
 agy plugin validate --strict .
-
-# 安装本地插件目录
 agy plugin install .
-
-# 查看已安装插件
 agy plugin list
 ```
 
-### 手动安装（适用于未安装 `agy` CLI 的 Antigravity App / IDE）
+### 本地仓库快速安装（适用于未安装 `agy` CLI 的 Antigravity App / IDE）
 
-将本仓库克隆到全局或工作区插件目录：
+在仓库根目录运行本地安装脚本（Windows 下会以目录联接方式挂载 `skills/`、`rules/`、`references/`、`scripts/` 等目录并启用插件）：
+
+```bash
+python install-local.py
+```
+
+或手动将本仓库克隆到全局 / 工作区插件目录：
 
 - **全局生效**：`~/.gemini/config/plugins/cortex`
 - **当前工作区生效**：`<workspace>/.agents/plugins/cortex`
@@ -51,135 +59,92 @@ agy plugin list
 git clone --depth 1 https://github.com/charlesbases/agy-plugin-cortex.git ~/.gemini/config/plugins/cortex
 ```
 
-> 安装或更新后，新开 Antigravity 会话即可加载最新技能与 Hook；若 Antigravity App 界面未及时刷新，刷新或重启应用即可显示。
+> 安装或更新后，新开 Antigravity 会话即可生效；若 Antigravity App 界面未及时刷新，刷新或重启应用即可显示。
 
-## 流程与核心约束
+## 设计理念与核心机制
 
-```text
-需求 → using-cortex（路由与确认门禁）
-     → code-tracing / systematic-debugging（按需）
-     → brainstorming（需求分析、裁剪与设计）
-     → writing-plans（完整方案与一次确认）
-     → executing-plans 或 subagent-driven-development
-     → testing（仅显式 /testing） / requesting-code-review
-     → verification-before-completion
-```
+### 1. 三层极简分层（避免约束过多限制思考）
 
-### 统一决策顺序
-
-**业务与契约 → 职责和生命周期 → 最小充分改动 → 对应场景验证**
-
-- **最小改动前置条件**：最小改动是在满足业务、契约和职责约束之后取最小；生命周期、有效范围或状态归属变化时，先检查原有抽象是否仍适用，再决定修改位置。
-- **防御判断与通用流程约束**：新增防御判断与早退必须有实际可达输入来源或适用外部契约，不针对初始化和调用链已排除的状态补防御，也不因测试夹具省略初始化而反过来给生产代码补防御；通用流程中的类型/场景分支区分编排职责与具体业务职责，后者归回实际所有者（保留合理条件分支，不因多场景自动引入策略接口）。
-- **测试收敛**：单测按「需求场景/适用契约 → 输入与状态来源 → 独立预期 → 匹配已有测试 → 精确执行范围」选择；`/testing` 从真实业务行为和适用外部契约生成测试点，“尽可能详细”不解释为枚举方法全部参数值域；允许构造真实可达的前置数据与夹具。
-
-## 内置组件
-
-| 组件 | 路径 | 说明 |
+| 层级 | 组件 | 作用 |
 | --- | --- | --- |
-| 技能（11 个） | [skills/](skills/) | `using-cortex`, `brainstorming`, `code-tracing`, `writing-plans`, `executing-plans`, `subagent-driven-development`, `code-standards`, `systematic-debugging`, `requesting-code-review`, `testing`, `verification-before-completion` |
-| 常驻规则 | [rules/AGENTS.md](rules/AGENTS.md) | 插件启用时自动生效的 Cortex 流程、决策顺序与会话上下文规则 |
-| 架构规范 | [references/architecture-design.md](references/architecture-design.md) | 六大设计原则 + 八大 Unix 原则 + 抽象/分支/防御校验补充规则 |
-| 生命周期 Hook | [hooks.json](hooks.json) | `SessionStart` / `PreInvocation`（回合首调加载 `$HOME/.sessions/<session_id>/context.md` 并生成 `turn_id`）、`PreToolUse`（文件写前证据与清单门禁）、`Stop`（交付证据与 `acceptance.md` 链接校验） |
-| 零依赖脚本 | [scripts/](scripts/) | 纯 Node.js ESM（`context.mjs`, `evidence.mjs`），在 Windows / macOS / Linux 上统一通过 `node` 运行 |
+| **常驻底线** | [rules/AGENTS.md](rules/AGENTS.md) | 约 5 KB（~1.2K–1.5K tokens，占 20K 规则预算 ~7%），常驻生效：源码证据先于结论、统一决策顺序、代码规范与写后自查（默认中文注释 + 英文日志、Go 工具按需适用，均以用户/仓库约定优先）、严格单次确认门禁、诚实验收与需求快照规则。不强制播报技能名、不微管理小改动。 |
+| **自动记忆 Hook** | [hooks.json](hooks.json) + [scripts/context.mjs](scripts/context.mjs) | 仅在每回合首次模型调用（`PreInvocation` 且 `invocationNum === 0`）运行：普通问答无 `context.md` 时返回 `{}` 且不写状态文件（零噪音、零盘写）；新建/变更时注入 `$HOME/.sessions/<session_id>/context.md`；未变时仅输出 1 行路径锚点，避免长对话轨迹膨胀并支持压缩后恢复。 |
+| **按需工作流** | [skills/](skills/) + [references/architecture-design.md](references/architecture-design.md) | 仅在对应任务触发时按需加载（`/testing` 声明 `disable-model-invocation: true` 严格防误触），全部按需文档共约 18.6 KB（~4.6K–5.3K tokens），单次复杂任务总加载约 4.1K–4.9K tokens（较原 160 KB 精简约 85%）。 |
+
+### 2. 统一决策顺序
+
+**业务与契约 → 职责和生命周期 → 最小充分设计 → 对应场景验证**
+
+- **反过度设计**：仅在有真实职责或确认变化点时引入抽象；不因存在多种场景自动引入策略接口，保留实际所有者内部的合理条件分支。
+- **反通用流程堆叠 `if/else`**：生命周期、有效范围或状态归属变化时，先审视原有抽象是否仍成立，将场景专属规则归回实际所有者；完成需求所必需的职责调整属于需求范围。
+- **反不可达防御性编程**：在真实外部边界做校验；不为初始化和调用链已排除的状态写判空/兜底，也不为迎合省略初始化的测试夹具给生产代码补防御。
+- **单测与功能验收**：单测按「需求场景/适用契约 → 输入与状态来源 → 独立预期 → 匹配已有测试 → 精确执行范围」选择（允许构造真实可达的前置夹具，不穷举方法参数值域）；正式实施交付落盘 `$HOME/.sessions/<session_id>/acceptance.md` 并在回复附可点击状态链接与关键结论。
 
 ---
 
 ## 插件验证流程
 
-本节为本插件（及同类 Antigravity 原生插件）的完整验证指南，适用于新建插件或修改清单、规则、技能、Hook 与脚本后的全链路回归。
+新建或修改本插件的清单、规则、技能、Hook 或脚本后，按以下全链路流程执行验证：
 
 ```text
-定义能力与验收标准
-  → 确定插件格式与实际组件
-  → 结构、Schema、路径与依赖校验
+确定变更范围与验收标准
+  → 清单 Schema、Frontmatter、链接、换行符与格式检查
   → 独立只读子会话审查 + 主会话复核
-  → 按组件进行功能验证（隔离目录）
-  → 临时本地安装 → 宿主实时发现与资源核对（GetAllPlugins / agy plugin list）
-  → 新会话使用安装版进行端到端行为验证（含 Hook 实跑）
-  → 汇总全部结果、缺口与必要证据摘要
-  → 清理全部过程产物与临时安装，并核对恢复状态
+  → 隔离目录 Hook/脚本组件测试
+  → 临时本地安装 → 宿主实时发现核对（GetAllPlugins / agy plugin list）
+  → 新会话端到端实跑（纯问答零噪音 + 工程任务实跑 + context.md 注入与防抖）
+  → 汇总全部结果与缺口
+  → 精确清理临时安装与测试产物，并核对恢复基线
 ```
 
-### 完整验证的验收条件
+### 完整验证要求与环境恢复
 
-- 新建或修改插件后请求“验证插件”，默认执行完整流程；不能自行缩小为静态源码检查或单次脚本烟测，也不能跨会话省略阶段。
-- 独立子会话审查、主会话复核、所选环境安装与宿主资源核对、新会话中的安装版行为验证均是必需阶段；未声明的组件可记为“不适用”，但必需阶段不能记为不适用。
-- 若 CLI 工具、子会话、本地安装权限或外部依赖不可用，应明确记录阻塞和缺口并报告“完整验证未完成”，不能改称另一种范围通过。
+- 独立子会话审查、主会话复核、本地安装与资源核对、新会话实跑和过程清理均是必需阶段；若某项工具缺失（例如本机未装 `agy` CLI），应明确记录缺口，不笼统宣称通过。
+- 本地验证前记录 `~/.gemini/config/plugins/`、`~/.gemini/antigravity/plugin_data/` 及 `GetAllPlugins` 原始状态；**禁止手工修改 `~/.gemini/config/config.json`**。
+- 无论通过、失败或中断，结束后精确删除临时安装的插件目录、本次新建的验证会话（`DeleteConversation`）及其产生的 `$HOME/.sessions/<test_conv_id>` 和临时状态文件，并重查 `GetAllPlugins` 与磁盘目录确认完全恢复。
 
-### 验证环境与恢复
-
-- **隔离测试**：组件级脚本/Hook 单测在独立临时目录（独立 `HOME`、`PLUGIN_DATA`、临时工作区）执行，不污染日常 `~/.gemini/config` 与 `$HOME/.sessions`。
-- **可恢复本地安装验证**：
-  - 安装前先记录 `~/.gemini/config/plugins/`、`~/.gemini/config/plugin-data/` 及 `GetAllPlugins` 原始状态。
-  - 临时安装仅复制插件目录到 `~/.gemini/config/plugins/<name>`（或通过 `agy plugin install .`），**禁止手工改写 `~/.gemini/config/config.json`**。
-  - 验证结束后（无论通过、失败或中断），精确删除本次临时安装的插件目录、本次新建的测试会话（`DeleteConversation`）及对应 `$HOME/.sessions/<test_conv_id>` 与临时证据数据，保留既有用户配置、会话及无关改动。
-  - 清理后重新查询 `GetAllPlugins` 并核对磁盘目录，确认与验证前基线一致；恢复失败或残留不能被功能通过掩盖。
-
-### 1. 定义验证范围与检查变更
-
-明确目标宿主（Antigravity App / CLI / IDE）、运行环境（Node.js 18+）及本次变更范围：
+### 1. 静态与结构校验
 
 ```bash
 git status --short -- .
-git diff --stat -- .
-git diff --cached --stat -- .
 git diff --check -- .
 git diff --cached --check -- .
-```
-
-### 2. 格式、Schema 与结构校验
-
-- **清单（`plugin.json`）**：校验 JSON 语法及 `https://antigravity.google/schemas/v1/plugin.json` 允许字段（`additionalProperties: false`），确认 `name` 为小写 `kebab-case`、`logo` 相对路径存在、`suggestedPrompts` 不超过 3 条且非空、`repository` 为字符串。
-- **规则（`rules/AGENTS.md`）**：确认无异常前置元数据、体积不超过 Antigravity 单文件上限（24 KB）且与技能无矛盾。
-- **技能（`skills/<name>/SKILL.md`）**：逐个校验 YAML Frontmatter 存在、非空 `description`、且 `name` 与父目录名严格一致；校验全部 Markdown 相对链接可达；确认无其他宿主遗留语法或失效文件。
-- **Hook（`hooks.json`）**：确认位于插件根目录；顶层为命名 Hook 组；`SessionStart` / `PreInvocation` / `PostInvocation` / `Stop` 为扁平处理器数组；`PreToolUse` / `PostToolUse` 使用 `matcher` + `hooks` 分组；命令路径相对插件根目录且脚本存在、换行符为 `LF`。
-- **官方 CLI 校验**（已安装 `agy` CLI 时必跑；未安装时记为缺口）：
-
-```bash
+# 如已安装 agy CLI：
 agy plugin validate --strict .
 ```
 
-### 3. 独立只读子会话审查与主会话复核
+检查项：
+- `plugin.json` 字段符合 `https://antigravity.google/schemas/v1/plugin.json`、`logo` 存在、`repository` 为字符串。
+- `rules/AGENTS.md` 无异常 frontmatter、体积远低于 24 KB 单文件上限。
+- 全部 4 个 `skills/<name>/SKILL.md` 的 `name` 与目录名一致、`description` 清晰、全部相对链接可达、无旧宿主残留。
+- `hooks.json` 位于根目录、采用原生命名 Hook 组格式、`scripts/context.mjs` 为 `LF` 换行符。
 
-启动新的只读子代理（不传递主会话预设结论，禁止修改文件），独立审计以下维度：
+### 2. 独立只读子会话审查与主会话复核
 
-1. **官方与社区规范符合度**：`plugin.json`、`hooks.json`、`rules/AGENTS.md`、`skills/*/SKILL.md`、`scripts/*.mjs` 是否符合 Antigravity 官方规范与 Agent Skills 最佳实践（渐进披露、职责边界、跨平台性、失败安全）。
-2. **上下文冲突**：常驻规则 `rules/AGENTS.md`、Hook 注入内容（`SessionStart` / `PreInvocation`）、各技能指令与宿主内置能力之间是否存在覆盖、重复注入或触发冲突。
-3. **前后语义一致性**：跨技能交接（路由 → 追踪 → 设计 → 规划 → 实施/SDD → 调试 → 审查 → `/testing` → 验收）、审批门禁、R1 决策顺序与测试约束、以及脚本行为与文档声明是否存在前后矛盾或循环依赖。
+派发只读子代理（不传预设结论、禁止改文件），围绕四项维度独立审计：
+1. 官方与社区规范符合度；
+2. 上下文冲突与 Token 开销；
+3. 跨文件语义一致性；
+4. 合理性、过度设计与思考自由度。
 
-主会话须逐条核对子代理引用的文件、行号与路径，确认真实缺陷并修复，不能仅凭一句“通过”或未经复核的指责下结论。
+主会话逐条复核引用源码与行号，修复所有已确认缺陷。
 
-### 4. 按组件执行功能验证
+### 3. 组件测试（隔离目录）
 
-| 组件 | 验证内容 |
-| --- | --- |
-| `skills/` | 全部 11 个技能 Frontmatter、相对链接、渐进披露与无冲突触发描述 |
-| `rules/AGENTS.md` | 体积与预算占用、是否与技能/用户全局规则冲突 |
-| `hooks.json` + `scripts/context.mjs` | `SessionStart` 缺失/正常/超 32 KiB 场景、`PreInvocation` 仅在 `invocationNum === 0` 注入并生成 `turn_id`、`invocationNum > 0` 防抖返回 `{}`、严格 protojson 输出 |
-| `hooks.json` + `scripts/evidence.mjs` | `SessionStart` 命令前缀与 `hook_seen`、`PreInvocation` 更新 `current_turn`、`read`/`check`/`begin`/`completion` 状态机、`PreToolUse` 写前拦截与 `context.md`/`plan_file` 豁免、`Stop` 读取 `transcriptPath` 校验 `acceptance.md` 链接可见性、二次失败退出不死循环、`USER_CANCELED` 不阻断 |
-| `assets/logo.svg` | 1:1 比例、明暗主题可读性及相对路径可加载 |
+在独立 `HOME`、独立 `artifactDirectoryPath` 中测试 `scripts/context.mjs`：
+- 无 `context.md` 返回 `{}`（普通问答零噪音）；
+- `invocationNum !== 0` 防抖返回 `{}`；
+- 新建/变更 `context.md` 正确注入 JSON 字符串正文；
+- 未变更 `context.md` 仅注入 1 行路径锚点；
+- 超 32 KiB 触发精简提示、符号链接重定向被拒绝、Windows MSYS `HOME=/c/...` 正确回退、符号链接插件目录（如 `~/.gemini -> D:\Gemini`）下 `isDirectEntry()` 正常执行、非法输入 fail-open 返回 `{}`。
 
-### 5. 临时本地安装与宿主资源核对
+### 4. 临时本地安装与新会话实跑
 
-在记录基线状态后，临时将插件安装到 `~/.gemini/config/plugins/cortex`（或使用 `agy plugin install .`），然后核对宿主实时发现结果：
-
-- 已安装 `agy` CLI 时：运行 `agy plugin list --json`，核对 `name`、`enabled`、`version`、`path`、`skills`、`rules`、`hooks`。
-- 在 Antigravity App 中：调用本地 Language Server 的 `GetAllPlugins` RPC（投影必要字段，避免原始响应内联全部 `SKILL.md` 溢出上下文），核对发现的 `cortex` 插件包含全部 11 个技能、`rules/AGENTS.md`、`hooks: true` 且 `disabled: false`，并确认安装目录文件与源码一致。
-
-### 6. 新会话端到端行为验证
-
-使用已安装版本启动独立新会话（如通过 `ConversationService/CreateConversation` 或 `agy` 新会话，使用独立标签便于识别与清理），执行代表性场景并检查实际会话记录（`transcript.jsonl`）与状态产物：
-
-- **安装版发现与 Hook 实跑**：核对新会话 `transcript.jsonl` 出现 `SessionStart` 与 `PreInvocation` 注入的系统消息，且证据存储中记录 `hook_seen: true`。
-- **正常技能路由与不误触发**：验证工程类请求遵循 Cortex 路由与规则，非工程/无关纯问答不强行触发完整实施流程或误拦截。
-- **规则与上下文协同**：确认 `rules/AGENTS.md` 与 `context.mjs` 注入无冲突、不重复刷屏。
-
-### 7. 汇总结果与过程产物清理
-
-- 按「通过 / 失败 / 未执行（含原因）/ 证据不足」逐项记录：结构校验、独立审查与复核、组件测试、本地安装核对、新会话实跑和清理结果。
-- 精确清理：删除本次新建的临时验证会话（`DeleteConversation`）、临时安装目录 `~/.gemini/config/plugins/cortex`、临时验证产生的 `$HOME/.sessions/<test_conv_id>`、临时证据库及临时工作目录。
-- 清理后重新查询 `GetAllPlugins` 并检查目标目录，确认恢复到验证前基线、无任何残留。
+1. 临时复制插件文件至 `~/.gemini/config/plugins/cortex`（或 `agy plugin install .`），调用 `GetAllPlugins`（或 `agy plugin list --json`）确认发现 4 个技能、`rules/AGENTS.md` 与 `hooks: true`。
+2. 启动独立新会话实测：
+   - **纯问答**：验证 `PreInvocation` 返回 `{}`（零注入噪音）、不创建 `context.md`；
+   - **工程任务 + 已有 `context.md`**：验证 `PreInvocation` 正确注入保存的需求，后续无变更回合仅注入 1 行路径锚点，且工程回答遵守常驻规则。
+3. 执行清理（删除临时会话、临时安装目录、临时测试 `.sessions/<test_id>` 及 scratch 状态），重新核对 `GetAllPlugins` 与磁盘目录恢复到验证前基线。
 
 ### 参考规范
 
