@@ -14,7 +14,7 @@ Prove the root cause before changing code—never stack speculative fixes.
 3. **One hypothesis at a time**: State a specific hypothesis and its predicted observation, check the smallest discriminating evidence, and record rejected hypotheses cleanly.
 4. **Never mask broken invariants with defensive checks**:
    - Do **not** treat a nil-pointer panic or invalid internal value as a request for a nil check. Trace why the value became nil and why upstream initialization or ownership allowed it, then fix the invariant at its source.
-   - Add defensive validation only when a proven external-input boundary or applicable public contract requires invalid-input handling.
+   - Add defensive checks at the read site only when the nil/invalid state stems from a proven untrusted external boundary, an explicit external API contract, or a legitimate optional/lookup-miss/lifecycle-reset state.
 5. **Prove reachability**: A plausible local bug or cleanup method is not a root cause unless the failing path actually reaches it. Separate **confirmed root cause**, **inferred cause**, and **unresolved/external runtime gaps**.
 
 ## Fix Handoff

@@ -10,18 +10,18 @@ Triggered **only** when the user explicitly invokes `/testing`. Routine requests
 
 ## 1. Test-Point Design
 
-1. Reconcile explicit requirements (`context.md`), design input, and changed code paths.
-2. Derive test points from **real reachable business behaviors and applicable external contracts** under [Architecture Design](../../references/architecture-design.md).
-   - Do **not** interpret "as detailed as possible" (`尽可能详细`) as enumerating every method's full parameter value domain or testing states excluded by proven initialization and call chains.
+1. Reconcile explicit requirements (`<Artifact Directory>/scratch/context.md`), design input, and changed code paths.
+2. Derive test points from **real reachable business behaviors and untrusted external boundary contracts** under `rules/AGENTS.md`.
+   - Do **not** interpret "as detailed as possible" as enumerating every method's full parameter value domain, testing proven-excluded states or internal caller `nil` misuse, or verifying stdlib/third-party behavior.
    - Preparing realistic reachable precondition data or fixtures is allowed.
-3. Produce one test point per independently verifiable behavior, reachable threshold/boundary, applicable external contract case, or regression risk in scope, with concrete steps and observable expected results (initial `测试结果`: `未执行`).
-4. Present the draft report, report file path (user-specified path, or default `$HOME/.sessions/<session_id>/testing-report.md` unless a repo path is explicitly confirmed), and each point's execution mapping (existing targeted test, approved manual check, or explicitly justified new test) for **one confirmation**—inside the `design-and-plan` proposal when paired with implementation, or as a standalone concise testing proposal when testing existing code. Do not create unit tests merely to make every report point automated; mark genuinely untestable items as `无法实施：<客观原因>`.
+3. Produce one test point per independently verifiable behavior, reachable threshold/boundary, untrusted external boundary contract case, or regression risk in scope, with concrete steps and observable expected results (initial `测试结果`: `未执行`).
+4. Present the draft report, report file path (user-specified path, or default `<Artifact Directory>/scratch/testing-report.md` unless a repo path is explicitly confirmed; if writing files is prohibited, note that the final report will be output inline), and each point's execution mapping (existing targeted test, approved manual check, or explicitly justified new test) for **one confirmation**—inside the `design-and-plan` proposal when paired with implementation, or as a standalone concise testing proposal when testing existing code. Do not create unit tests merely to make every report point automated; mark genuinely untestable items as `无法实施：<客观原因>`.
 
 ## 2. Execution & Failure Loop
 
 After proposal confirmation and covered implementation tasks finish:
 
-1. Write the test-point report file and execute each mapped check in scope.
+1. Write the test-point report file (or output inline if file writing is prohibited) and execute each mapped check in scope.
 2. Update `测试结果` strictly from fresh post-edit evidence:
    - `通过` (and check `[x]` in `测试点目录`) **only** after observing the expected result.
    - `失败` (keep `[ ]`) when validation fails — immediately invoke `systematic-debugging` to prove the root cause. Apply the proven fix directly **only** when the active confirmed proposal already covers modifying those files and contracts; otherwise present one concise fix proposal for confirmation before editing repository files, then rerun failed + affected points. Never alter an expected result merely to make a test pass.

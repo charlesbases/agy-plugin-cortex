@@ -15,7 +15,7 @@ Read-only, evidence-based review focused on real defects, regressions, and archi
    - Skip line-by-line review of generated files, lock files, and vendored code unless directly risky.
 2. **Verify against code & architecture**:
    - Read changed code and directly relevant callers/callees/invariants using native tools.
-   - Apply [Architecture Design](../../references/architecture-design.md) to architecture-relevant changes: specifically check for **unreachable defensive guards** (especially guards added for incomplete test fixtures), **scenario `if/else` stacking in generic flows**, broken invariants/contracts, unintended regressions, and unnecessary abstractions.
+   - Apply the architecture and anti-defensive rules in `rules/AGENTS.md` to architecture-relevant changes: check the **Architecture vs. Readability** boundary (including unwired abstractions), **Trust Boundaries & Single-Point Invariants** (respecting the Safety Valve), **scenario `if/else` stacking in generic flows**, broken invariants/contracts, unintended regressions, and **invalid or stale boundary unit tests in scope**.
    - Do not modify target files, run Git mutation commands, or run tests outside confirmed review scope.
    - When invoked as a controller with a fresh subagent available, you may delegate read-only review via `invoke_subagent` and re-verify cited findings before reporting.
 

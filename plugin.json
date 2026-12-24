@@ -1,8 +1,7 @@
 {
-  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "cortex",
   "displayName": "Cortex",
-  "version": "26.1218.0",
+  "version": "26.1224.0",
   "description": "Lightweight engineering workflow for Antigravity: architecture guardrails, anti-defensive discipline, requirement memory, planning, debugging, and review.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
@@ -15,16 +14,5 @@
     "url": "https://github.com/charlesbases"
   },
   "homepage": "https://github.com/charlesbases/agy-plugin-cortex",
-  "repository": "https://github.com/charlesbases/agy-plugin-cortex",
-  "license": "Apache-2.0",
-  "keywords": [
-    "architecture",
-    "planning",
-    "debugging",
-    "code-review",
-    "testing",
-    "acceptance",
-    "workflow",
-    "skills"
-  ]
+  "repository": "https://github.com/charlesbases/agy-plugin-cortex"
 }
