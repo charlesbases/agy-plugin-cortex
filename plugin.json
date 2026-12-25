@@ -1,7 +1,7 @@
 {
   "name": "cortex",
   "displayName": "Cortex",
-  "version": "26.1224.0",
+  "version": "26.1224.1",
   "description": "Lightweight engineering workflow for Antigravity: architecture guardrails, anti-defensive discipline, requirement memory, planning, debugging, and review.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

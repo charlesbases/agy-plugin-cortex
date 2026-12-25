@@ -24,15 +24,15 @@ Present **one** self-contained proposal (combining design decisions and implemen
 
 1. **Design & Impact**: Key decisions, why ownership/lifecycle fits, preserved behavior, and notable tradeoffs. For multi-file or SDK/API designs, briefly state **trust boundaries and upstream invariants**. When introducing a new registration or configuration API, include a 3–5 line **call-site usage snippet** to verify flat readability before coding.
 2. **Call Chain & Key Pseudocode**:
-   - Output a concise Mermaid `sequenceDiagram` or flowchart when cross-module, asynchronous, or complex state/control flow benefits from visual clarity; otherwise use a brief call-chain block.
-   - Show key file/function changes as focused pseudocode (conditions, state transitions, error paths)—no vague placeholders like "handle edge cases".
+   - Output a concise Mermaid `sequenceDiagram` or `flowchart` when the change involves concurrency/locking, asynchronous flow, multi-hop cross-module interaction, or a non-trivial state machine; otherwise use a brief call-chain block.
+   - Prefer concise key pseudocode (conditions, state transitions, error paths) over long prose explanations—no vague placeholders like "handle edge cases".
 3. **Acceptance Checklist (`F` / `C` / `V`)**: Concrete observable items with verification methods covering Functions (`F1..`), preserved Constraints/existing behavior (`C1..`), and Verification (`V1..`).
 4. **Unit Test Selection** (when applicable): Select strictly in order:
    **real business scenario or untrusted external boundary → input & state source → independent expected result → matching existing test → exact execution selector**.
    - Prefer existing targeted tests; do not run full-repo suites unless requested. Do not add new unit tests merely for code edits or coverage targets (add them only for an explicit request, uncovered new/changed behavior or contract, or defect regression), report coverage gaps honestly when no relevant test exists, and never mutate existing test expectations merely to make a run pass.
    - For multi-module or core-mechanism changes, verify the primary wired end-to-end call chain (not only isolated component tests).
    - Calling a changed method or containing a boundary assertion does not by itself justify a test. Follow the unit-test exclusions in `rules/AGENTS.md` (no internal caller precondition-misuse tests, proven-excluded states, redundant equivalent invalid inputs, or stdlib/third-party tests).
-   - Constructing realistic reachable precondition state or approved fixtures is allowed (unit tests need not replay full end-to-end flows like login → game → settlement).
+   - Constructing realistic reachable precondition state or approved fixtures is allowed (unit tests need not replay full upstream end-to-end workflows).
 
 If the user objects, narrows scope, or changes direction, pause affected work, re-read the affected code path, and present one updated proposal before continuing.
 
